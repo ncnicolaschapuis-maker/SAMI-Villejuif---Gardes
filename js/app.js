@@ -78,7 +78,7 @@
 
   function tabsFor(me) {
     const t = [];
-    if (me.participe) t.push(['indispos', 'Mes indisponibilités'], ['options', 'Mes options']);
+    if (me.participe) t.push(['indispos', 'Mes disponibilités'], ['options', 'Mes options']);
     t.push(['planning', 'Planning']);
     if (me.role === 'admin') t.push(['repartition', 'Répartition'], ['periodes', 'Périodes'], ['medecins', 'Médecins']);
     return t;
@@ -181,29 +181,39 @@
     let rows = await API.listIndispos(p.id, state.me.id);
     let busy = false;
 
+    const typeOf = r => (r.type === 'souhait' ? 'souhait' : 'indispo');
     const draw = () => {
-      const dayOff = new Set(rows.filter(r => !r.creneau).map(r => r.date));
-      const slotOff = new Set(rows.filter(r => r.creneau).map(r => r.date + '|' + r.creneau));
-      const total = days.reduce((n, d) => n + d.hours.length, 0);
-      const nOff = days.reduce((n, d) => n + d.hours.filter(h => dayOff.has(d.date) || slotOff.has(d.date + '|' + h)).length, 0);
+      const dayT = {}, slotT = {};
+      rows.forEach(r => { if (r.creneau) slotT[r.date + '|' + r.creneau] = typeOf(r); else dayT[r.date] = typeOf(r); });
+      const eff = (date, h) => slotT[date + '|' + h] || dayT[date] || 'dispo';
+      const mode = state.dispoMode || 'indispo';
+      let nInd = 0, nSou = 0, total = 0;
+      days.forEach(d => d.hours.forEach(h => { total++; const e = eff(d.date, h); if (e === 'indispo') nInd++; else if (e === 'souhait') nSou++; }));
       const cell = d => {
-        const whole = dayOff.has(d.date);
-        return `<div class="day k-${d.kind}${whole ? ' whole-off' : ''}">
+        const all = d.hours.map(h => eff(d.date, h));
+        const whole = all[0] !== 'dispo' && all.every(x => x === all[0]) ? all[0] : '';
+        return `<div class="day k-${d.kind}${whole ? ' whole-' + whole : ''}">
           <button class="dnum" data-day="${d.date}" ${editable ? '' : 'disabled'} title="Journée entière">${+d.date.slice(8)}</button>
           ${d.ferie ? `<span class="fer" title="${esc(d.ferie)}">férié</span>` : ''}
-          <div class="chips">${d.hours.map(h => `<button class="chip${whole || slotOff.has(d.date + '|' + h) ? ' off' : ''}" data-slot="${d.date}|${h}" ${editable ? '' : 'disabled'} title="${C.H_LABEL[h]}">${+h}h</button>`).join('')}</div></div>`;
+          <div class="chips">${d.hours.map(h => { const e = eff(d.date, h); return `<button class="chip ${e}" data-slot="${d.date}|${h}" ${editable ? '' : 'disabled'} title="${C.H_LABEL[h]}">${e === 'souhait' ? '★' : ''}${+h}h</button>`; }).join('')}</div></div>`;
       };
       el.innerHTML = `
         <div class="toolbar">${periodeSelect(periodes, p.id)} <span class="pill st-${p.statut}">${STATUTS[p.statut]}</span></div>
         <div class="card">
-          <p>${editable
-            ? 'Cliquez sur un <b>créneau</b> pour le marquer indisponible (rouge), ou sur le <b>numéro du jour</b> pour bloquer la journée entière. Cliquez à nouveau pour annuler. Tout est enregistré immédiatement.'
-            : 'La saisie est fermée pour cette période : vos indisponibilités sont affichées en lecture seule.'}</p>
-          <p class="muted"><b>${nOff}</b> créneau(x) indisponible(s) sur ${total}. Légende : <span class="chip">disponible</span> <span class="chip off">indisponible</span> · fond bleu = week-end, fond orangé = jour férié.</p>
+          ${editable ? `
+          <div class="modes">Je marque :
+            <button data-mode="indispo" class="mode${mode === 'indispo' ? ' sel' : ''}"><span class="chip indispo">✕</span> Indisponible</button>
+            <button data-mode="souhait" class="mode${mode === 'souhait' ? ' sel' : ''}"><span class="chip souhait">★</span> Souhaité</button>
+          </div>
+          <p>Choisissez ci-dessus ce que vous voulez marquer, puis cliquez sur un <b>créneau</b>, ou sur le <b>numéro du jour</b> pour toute la journée. Cliquez à nouveau pour revenir à « disponible ». Tout est enregistré immédiatement.</p>
+          <p class="muted"><b>Souhaité</b> = vous aimeriez être de garde ce créneau-là : la répartition essaie de vous le donner en priorité, dans la limite de votre nombre de gardes et de l’équité entre médecins.</p>`
+          : '<p>La saisie est fermée pour cette période : vos choix sont affichés en lecture seule.</p>'}
+          <p class="muted"><b>${nInd}</b> indisponible(s), <b>${nSou}</b> souhaité(s) sur ${total} créneaux. Légende : <span class="chip dispo">disponible</span> <span class="chip indispo">indisponible</span> <span class="chip souhait">★ souhaité</span> · fond bleu = week-end, fond orangé = jour férié.</p>
         </div>
         <div class="months">${C.monthsHtml(days, cell)}</div>`;
       bindPeriode(el, () => viewIndispos(el));
       if (!editable) return;
+      el.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { state.dispoMode = b.dataset.mode; draw(); });
       const run = fn => guard(async () => {
         if (busy) return; busy = true;
         try { await fn(); rows = await API.listIndispos(p.id, state.me.id); draw(); } finally { busy = false; }
@@ -211,20 +221,20 @@
       const base = date => ({ periode_id: p.id, medecin_id: state.me.id, date });
       el.querySelectorAll('[data-day]').forEach(b => b.onclick = () => run(async () => {
         const date = b.dataset.day;
-        if (dayOff.has(date)) return API.removeIndispo({ ...base(date), creneau: null });
-        for (const h of hoursOf[date]) if (slotOff.has(date + '|' + h)) await API.removeIndispo({ ...base(date), creneau: h });
-        await API.addIndispo({ ...base(date), creneau: null });
+        const all = hoursOf[date].map(h => eff(date, h));
+        if (dayT[date]) await API.removeIndispo({ ...base(date), creneau: null });
+        for (const h of hoursOf[date]) if (slotT[date + '|' + h]) await API.removeIndispo({ ...base(date), creneau: h });
+        if (!all.every(x => x === mode)) await API.addIndispo({ ...base(date), creneau: null, type: mode });
       }));
       el.querySelectorAll('[data-slot]').forEach(b => b.onclick = () => run(async () => {
         const [date, h] = b.dataset.slot.split('|');
-        if (dayOff.has(date)) {
+        const e = eff(date, h);
+        if (dayT[date]) { // on « éclate » la journée en créneaux individuels
           await API.removeIndispo({ ...base(date), creneau: null });
-          for (const x of hoursOf[date]) if (x !== h) await API.addIndispo({ ...base(date), creneau: x });
-        } else if (slotOff.has(date + '|' + h)) {
-          await API.removeIndispo({ ...base(date), creneau: h });
-        } else {
-          await API.addIndispo({ ...base(date), creneau: h });
+          for (const x of hoursOf[date]) if (x !== h && !slotT[date + '|' + x]) await API.addIndispo({ ...base(date), creneau: x, type: dayT[date] });
         }
+        if (slotT[date + '|' + h]) await API.removeIndispo({ ...base(date), creneau: h });
+        if (e !== mode) await API.addIndispo({ ...base(date), creneau: h, type: mode });
       }));
     };
     draw();
@@ -331,12 +341,15 @@
     const days = C.days(p.debut, p.fin, p.feries_extra);
     const docs = profiles.filter(x => x.actif && x.participe).sort(byName).map(x => ({
       id: x.id, profile: x, quota: x.quota != null ? x.quota : p.quota_defaut,
-      blocs: [2, 3, 4].filter(n => x['opt_bloc' + n]), indispoDays: new Set(), indispoSlots: new Set()
+      blocs: [2, 3, 4].filter(n => x['opt_bloc' + n]), indispoDays: new Set(), indispoSlots: new Set(),
+      souhaitDays: new Set(), souhaitSlots: new Set()
     }));
     const dmap = Object.fromEntries(docs.map(d => [d.id, d]));
     indispos.forEach(r => {
       const d = dmap[r.medecin_id]; if (!d) return;
-      if (r.creneau) d.indispoSlots.add(r.date + '|' + r.creneau); else d.indispoDays.add(r.date);
+      const w = r.type === 'souhait';
+      if (r.creneau) (w ? d.souhaitSlots : d.indispoSlots).add(r.date + '|' + r.creneau);
+      else (w ? d.souhaitDays : d.indispoDays).add(r.date);
     });
     let A = Object.fromEntries(aff.map(a => [a.date + '|' + a.creneau, a.medecin_id]));
     state.dirty = false;
@@ -355,7 +368,7 @@
         const opts = docs.map(d => {
           const ind = !S.isAvail(d, s);
           const full = st[d.id].count >= d.quota && cur !== d.id;
-          return `<option value="${esc(d.id)}" ${cur === d.id ? 'selected' : ''}>${ind ? '⛔ ' : ''}${esc(nameOf(d.profile))} (${st[d.id].count}/${d.quota})${full ? ' – quota atteint' : ''}</option>`;
+          return `<option value="${esc(d.id)}" ${cur === d.id ? 'selected' : ''}>${ind ? '⛔ ' : S.isWished(d, s) ? '★ ' : ''}${esc(nameOf(d.profile))} (${st[d.id].count}/${d.quota})${full ? ' – quota atteint' : ''}</option>`;
         }).join('');
         const extra = cur && !curDoc ? `<option value="${esc(cur)}" selected>${esc(nameOf(pmap[cur]))} (non participant)</option>` : '';
         return `<select data-key="${s.key}" class="${!cur ? 'empty' : warn ? 'warn' : ''}"><option value="">— non couvert —</option>${opts}${extra}</select>`;
@@ -375,7 +388,8 @@
           <td class="num ${s.count < d.quota && covered < slots.length ? 'lo' : ''}">${s.count}/${d.quota}</td>
           <td class="num">${s.pen}</td>
           <td class="num">${s.maxRun > 1 ? s.maxRun + ' de suite' : '–'}${d.blocs.length ? ` <span class="muted" title="Options cochées">(${d.blocs.join('/')})</span>` : ''}</td>
-          <td class="num">${nInd}${s.viol ? ` <span class="hi" title="Garde(s) placée(s) sur une indisponibilité">⛔${s.viol}</span>` : ''}</td></tr>`;
+          <td class="num">${nInd}${s.viol ? ` <span class="hi" title="Garde(s) placée(s) sur une indisponibilité">⛔${s.viol}</span>` : ''}</td>
+          <td class="num">${s.wishTotal ? `${s.wishOk}/${s.wishTotal}` : '–'}</td></tr>`;
       }).join('');
       const kpi = (v, l, bad) => `<div class="kpi${bad ? ' bad' : ''}"><b>${v}</b><span>${l}</span></div>`;
       el.innerHTML = `
@@ -395,8 +409,8 @@
         <div class="cols">
           <div><table class="plan edit"><thead><tr><th>Date</th>${HOURS.map(h => `<th>${C.H_LABEL[h]}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>
           <div class="col-side card"><h3>Équilibre par médecin</h3>
-            <table class="list stats"><thead><tr><th>Médecin</th><th>Gardes</th><th title="Samedis, dimanches et fériés">WE/F</th><th>Enchaîn.</th><th>Indispos</th></tr></thead><tbody>${statRows}</tbody></table>
-            <p class="muted">⛔ dans une liste = médecin indisponible sur ce créneau. Vous pouvez modifier chaque créneau à la main, puis enregistrer.</p>
+            <table class="list stats"><thead><tr><th>Médecin</th><th>Gardes</th><th title="Samedis, dimanches et fériés">WE/F</th><th>Enchaîn.</th><th>Indispos</th><th title="Créneaux souhaités obtenus / souhaités">★ Souhaits</th></tr></thead><tbody>${statRows}</tbody></table>
+            <p class="muted">Dans les listes : ⛔ = médecin indisponible, ★ = médecin qui a souhaité ce créneau. Vous pouvez modifier chaque créneau à la main, puis enregistrer.</p>
           </div>
         </div>`;
       window.scrollTo(0, y);

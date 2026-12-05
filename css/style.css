@@ -57,13 +57,18 @@ label.inline { display: inline-flex; gap: 6px; align-items: center; }
 .day.out { opacity: .35; }
 .day.k-samedi, .day.k-dimanche { background: var(--we); }
 .day.k-ferie { background: var(--fer); }
-.day.whole-off { background: var(--off); border-color: #f4a3ad; }
+.day.whole-indispo { background: var(--off); border-color: #f4a3ad; }
+.day.whole-souhait { background: #dcfae6; border-color: #75e0a7; }
+.modes { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; font-weight: 600; }
+.mode { display: inline-flex; gap: 6px; align-items: center; }
+.mode.sel { border-color: var(--pri); box-shadow: 0 0 0 2px #c7dbff; background: #f2f7ff; }
 .dnum { border: 0; background: none; padding: 0 4px; font-weight: 700; font-size: 13px; text-align: left; border-radius: 4px; align-self: flex-start; }
 .dnum:hover:not(:disabled) { background: rgba(0,0,0,.07); }
 .fer { font-size: 10px; color: #9a5b00; position: absolute; right: 4px; top: 4px; }
 .chips { display: flex; flex-wrap: wrap; gap: 2px; }
 .chip { font-size: 11px; padding: 1px 5px; border-radius: 6px; border: 1px solid #c3ccd8; background: #fff; display: inline-block; line-height: 1.4; }
-.chip.off { background: var(--off-ink); border-color: var(--off-ink); color: #fff; text-decoration: line-through; }
+.chip.indispo { background: var(--off-ink); border-color: var(--off-ink); color: #fff; text-decoration: line-through; }
+.chip.souhait { background: #079455; border-color: #079455; color: #fff; font-weight: 600; }
 button.chip:disabled, button.dnum:disabled { opacity: 1; }
 
 /* tableaux de planning */

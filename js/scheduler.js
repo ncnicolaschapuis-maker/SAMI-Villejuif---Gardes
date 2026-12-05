@@ -23,6 +23,9 @@
     return a;
   }
   function isAvail(d, s) { return !d.indispoDays.has(s.date) && !d.indispoSlots.has(s.key); }
+  function isWished(d, s) {
+    return isAvail(d, s) && ((d.souhaitDays && d.souhaitDays.has(s.date)) || (d.souhaitSlots && d.souhaitSlots.has(s.key)));
+  }
 
   function groupByDate(slots) {
     const byDate = new Map();
@@ -43,6 +46,7 @@
     const target = D.map(d => (cap ? Math.min(d.quota, T * d.quota / cap) : 0));
     const penTarget = D.map(d => (cap ? Math.min(d.quota, P * d.quota / cap) : 0));
     const av = slots.map(s => D.map(d => isAvail(d, s)));
+    const wish = slots.map(s => D.map(d => isWished(d, s)));
     const availCount = av.map(row => row.filter(Boolean).length);
 
     let best = null;
@@ -77,7 +81,11 @@
             }
           }
           if (cands.length) {
-            cands[Math.floor(r() * cands.length)].forEach(s => place(i, s));
+            // on privilégie les enchaînements qui contiennent des créneaux souhaités
+            const nw = seg => seg.filter(s => wish[sIndex.get(s.key)][i]).length;
+            const maxW = Math.max(...cands.map(nw));
+            const pool = cands.filter(seg => nw(seg) === maxW);
+            pool[Math.floor(r() * pool.length)].forEach(s => place(i, s));
             blocOk[i] = true;
             break;
           }
@@ -97,6 +105,7 @@
           let md = 99;
           for (const x of dIdx[i]) { const dd = Math.abs(x - s.dayIndex); if (dd < md) md = dd; }
           if (md === 1) sc += 3; else if (md === 2) sc += 1.5; else if (md === 3) sc += 0.5;
+          if (wish[si][i]) sc -= 5; // créneau souhaité : forte priorité
           sc += r() * 1.2;
           if (sc < bs) { bs = sc; bi = i; }
         }
@@ -105,6 +114,7 @@
 
       // Coût de la solution (plus bas = meilleur)
       let cost = unfilled.length * 1000;
+      slots.forEach((s, si) => { const i = D.findIndex(d => d.id === assign[s.key]); if (i >= 0 && wish[si][i]) cost -= 3; });
       for (let i = 0; i < n; i++) {
         cost += 2 * (count[i] - target[i]) ** 2 + 2 * (pen[i] - penTarget[i]) ** 2;
         if (D[i].blocs && D[i].blocs.length && !blocOk[i]) cost += 3;
@@ -121,7 +131,8 @@
   // Statistiques d'un planning (généré ou modifié à la main)
   function stats(slots, doctors, A) {
     const byId = {}, dmap = {};
-    doctors.forEach(d => { byId[d.id] = { count: 0, pen: 0, maxRun: 0, viol: 0 }; dmap[d.id] = d; });
+    doctors.forEach(d => { byId[d.id] = { count: 0, pen: 0, maxRun: 0, viol: 0, wishOk: 0, wishTotal: 0 }; dmap[d.id] = d; });
+    slots.forEach(s => doctors.forEach(d => { if (isWished(d, s)) byId[d.id].wishTotal++; }));
     groupByDate(slots).forEach(day => {
       let prev = null, run = 0;
       day.forEach(s => {
@@ -134,10 +145,11 @@
         if (s.penible) st.pen++;
         if (run > st.maxRun) st.maxRun = run;
         if (!isAvail(dmap[id], s)) st.viol++;
+        if (isWished(dmap[id], s)) st.wishOk++;
       });
     });
     return byId;
   }
 
-  SAMI.sched = { generate, stats, isAvail };
+  SAMI.sched = { generate, stats, isAvail, isWished };
 })();

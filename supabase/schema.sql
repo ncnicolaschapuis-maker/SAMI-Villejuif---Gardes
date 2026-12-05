@@ -38,6 +38,9 @@ create table if not exists public.indisponibilites (
   creneau text check (creneau in ('08', '12', '16', '20')),  -- null = journée entière
   unique nulls not distinct (periode_id, medecin_id, date, creneau)
 );
+-- Type de choix : 'indispo' (indisponible) ou 'souhait' (garde souhaitée)
+alter table public.indisponibilites add column if not exists type text not null default 'indispo'
+  check (type in ('indispo', 'souhait'));
 
 create table if not exists public.affectations (
   id bigint generated always as identity primary key,

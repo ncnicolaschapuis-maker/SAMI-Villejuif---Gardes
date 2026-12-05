@@ -83,7 +83,7 @@
 
   // ------------------------------------------------------------ Démo
   function demoApi() {
-    const KEY = 'sami-demo-v1', UKEY = 'sami-demo-user';
+    const KEY = 'sami-demo-v2', UKEY = 'sami-demo-user';
     let db;
     const save = () => localStorage.setItem(KEY, JSON.stringify(db));
     const same = (x, r) => x.periode_id == r.periode_id && x.medecin_id === r.medecin_id &&
@@ -121,7 +121,14 @@
           const r = { periode_id: 1, medecin_id: p.id, date: d.date, creneau: d.hours[Math.floor(rnd() * d.hours.length)] };
           if (!indispos.some(x => same(x, r) || (x.medecin_id === p.id && x.date === d.date && !x.creneau))) indispos.push(r);
         }
+        const nw = Math.floor(rnd() * 4);
+        for (let k = 0; k < nw; k++) {
+          const d = days[Math.floor(rnd() * days.length)];
+          const r = { periode_id: 1, medecin_id: p.id, date: d.date, creneau: d.hours[Math.floor(rnd() * d.hours.length)], type: 'souhait' };
+          if (!indispos.some(x => x.medecin_id === p.id && x.date === d.date)) indispos.push(r);
+        }
       });
+      indispos.forEach(r => { r.type = r.type || 'indispo'; });
       return { seq: 1, profiles, periodes: [periode], indispos, affectations: [] };
     }
 
@@ -161,7 +168,7 @@
       },
 
       async listIndispos(pid, mid) { return clone(db.indispos.filter(r => r.periode_id == pid && (!mid || r.medecin_id === mid))); },
-      async addIndispo(r) { if (!db.indispos.some(x => same(x, r))) db.indispos.push({ ...r, creneau: r.creneau ?? null }); save(); },
+      async addIndispo(r) { if (!db.indispos.some(x => same(x, r))) db.indispos.push({ type: 'indispo', ...r, creneau: r.creneau ?? null }); save(); },
       async removeIndispo(r) { db.indispos = db.indispos.filter(x => !same(x, r)); save(); },
 
       async listAffectations(pid) { return clone(db.affectations.filter(a => a.periode_id == pid)); },
@@ -169,7 +176,9 @@
     };
   }
 
-  const configured = cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY;
+  // Ajouter « ?demo » à l'adresse du site force le mode démonstration (essais, formation).
+  const forceDemo = new URLSearchParams(location.search).has('demo');
+  const configured = cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY && !forceDemo;
   try { SAMI.api = configured ? supabaseApi() : demoApi(); }
   catch (e) { SAMI.apiError = e; }
 })();
