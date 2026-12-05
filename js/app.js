@@ -189,6 +189,12 @@
       const mode = state.dispoMode || 'indispo';
       let nInd = 0, nSou = 0, total = 0;
       days.forEach(d => d.hours.forEach(h => { total++; const e = eff(d.date, h); if (e === 'indispo') nInd++; else if (e === 'souhait') nSou++; }));
+      // Jours où au moins un créneau reste possible (un seul créneau par jour en général)
+      const nDays = days.filter(d => d.hours.some(h => eff(d.date, h) !== 'indispo')).length;
+      const quota = state.me.quota != null ? state.me.quota : p.quota_defaut;
+      const alerte = nDays < quota
+        ? `<div class="card warn alert-dispo"><b>⚠ Disponibilités insuffisantes :</b> il vous reste <b>${nDays} jour(s)</b> disponible(s) sur cette période, alors que vous devez assurer <b>${quota} gardes</b> (une seule garde par jour en général). Merci de libérer au moins <b>${quota - nDays} jour(s)</b> de plus, sinon des créneaux risquent de rester sans médecin.</div>`
+        : '';
       const cell = d => {
         const all = d.hours.map(h => eff(d.date, h));
         const whole = all[0] !== 'dispo' && all.every(x => x === all[0]) ? all[0] : '';
@@ -199,6 +205,7 @@
       };
       el.innerHTML = `
         <div class="toolbar">${periodeSelect(periodes, p.id)} <span class="pill st-${p.statut}">${STATUTS[p.statut]}</span></div>
+        ${alerte}
         <div class="card">
           ${editable ? `
           <div class="modes">Je marque :
@@ -208,7 +215,7 @@
           <p>Choisissez ci-dessus ce que vous voulez marquer, puis cliquez sur un <b>créneau</b>, ou sur le <b>numéro du jour</b> pour toute la journée. Cliquez à nouveau pour revenir à « disponible ». Tout est enregistré immédiatement.</p>
           <p class="muted"><b>Souhaité</b> = vous aimeriez être de garde ce créneau-là : la répartition essaie de vous le donner en priorité, dans la limite de votre nombre de gardes et de l’équité entre médecins.</p>`
           : '<p>La saisie est fermée pour cette période : vos choix sont affichés en lecture seule.</p>'}
-          <p class="muted"><b>${nInd}</b> indisponible(s), <b>${nSou}</b> souhaité(s) sur ${total} créneaux. Légende : <span class="chip dispo">disponible</span> <span class="chip indispo">indisponible</span> <span class="chip souhait">★ souhaité</span> · fond bleu = week-end, fond orangé = jour férié.</p>
+          <p class="muted"><b>${nDays}</b> jour(s) disponible(s) pour ${quota} gardes à assurer · <b>${nInd}</b> créneau(x) indisponible(s), <b>${nSou}</b> souhaité(s) sur ${total}. Légende : <span class="chip dispo">disponible</span> <span class="chip indispo">indisponible</span> <span class="chip souhait">★ souhaité</span> · fond bleu = week-end, fond orangé = jour férié.</p>
         </div>
         <div class="months">${C.monthsHtml(days, cell)}</div>`;
       bindPeriode(el, () => viewIndispos(el));
@@ -354,6 +361,8 @@
     let A = Object.fromEntries(aff.map(a => [a.date + '|' + a.creneau, a.medecin_id]));
     state.dirty = false;
     const slotByKey = Object.fromEntries(slots.map(s => [s.key, s]));
+    docs.forEach(d => { d.joursDispo = days.filter(day => day.hours.some(h => S.isAvail(d, slotByKey[day.date + '|' + h]))).length; });
+    const manquants = docs.filter(d => d.joursDispo < d.quota);
 
     const draw = () => {
       const y = window.scrollY;
@@ -383,12 +392,12 @@
       }).join('');
       const statRows = docs.map(d => {
         const s = st[d.id];
-        const nInd = d.indispoDays.size + d.indispoSlots.size;
-        return `<tr><td>${esc(nameOf(d.profile))}</td>
+        const low = d.joursDispo < d.quota;
+        return `<tr class="${low ? 'row-low' : ''}"><td>${esc(nameOf(d.profile))}</td>
           <td class="num ${s.count < d.quota && covered < slots.length ? 'lo' : ''}">${s.count}/${d.quota}</td>
           <td class="num">${s.pen}</td>
           <td class="num">${s.maxRun > 1 ? s.maxRun + ' de suite' : '–'}${d.blocs.length ? ` <span class="muted" title="Options cochées">(${d.blocs.join('/')})</span>` : ''}</td>
-          <td class="num">${nInd}${s.viol ? ` <span class="hi" title="Garde(s) placée(s) sur une indisponibilité">⛔${s.viol}</span>` : ''}</td>
+          <td class="num ${low ? 'hi' : ''}" title="${low ? 'Moins de jours disponibles que de gardes à assurer' : ''}">${low ? '⚠ ' : ''}${d.joursDispo}${s.viol ?` <span class="hi" title="Garde(s) placée(s) sur une indisponibilité">⛔${s.viol}</span>` : ''}</td>
           <td class="num">${s.wishTotal ? `${s.wishOk}/${s.wishTotal}` : '–'}</td></tr>`;
       }).join('');
       const kpi = (v, l, bad) => `<div class="kpi${bad ? ' bad' : ''}"><b>${v}</b><span>${l}</span></div>`;
@@ -404,12 +413,13 @@
           ${kpi(docs.length, 'médecins participants')}${kpi(cap, 'capacité (somme des quotas)', cap < slots.length)}
           ${kpi(covered, 'créneaux attribués')}${kpi(slots.length - covered, 'non couverts', slots.length > covered)}
         </div>
+        ${manquants.length ? `<div class="card warn"><b>⚠ ${manquants.length} médecin(s) ont moins de jours disponibles que de gardes à assurer :</b> ${manquants.map(d => `${esc(nameOf(d.profile))} (${d.joursDispo} j. pour ${d.quota} gardes)`).join(', ')}. Pensez à les relancer avant de générer, sinon des créneaux risquent de rester non couverts.</div>` : ''}
         ${cap < slots.length ? `<div class="card warn">La capacité totale (${cap} gardes) est inférieure au nombre de créneaux (${slots.length}) : au moins ${slots.length - cap} créneau(x) resteront non couverts. Augmentez le quota par défaut de la période (onglet « Périodes ») ou celui de certains médecins (onglet « Médecins »).</div>` : ''}
         ${p.statut === 'saisie' ? '<div class="card warn">La saisie des indisponibilités est encore ouverte. Fermez-la dans l’onglet « Périodes » avant de générer la répartition définitive.</div>' : ''}
         <div class="cols">
           <div><table class="plan edit"><thead><tr><th>Date</th>${HOURS.map(h => `<th>${C.H_LABEL[h]}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>
           <div class="col-side card"><h3>Équilibre par médecin</h3>
-            <table class="list stats"><thead><tr><th>Médecin</th><th>Gardes</th><th title="Samedis, dimanches et fériés">WE/F</th><th>Enchaîn.</th><th>Indispos</th><th title="Créneaux souhaités obtenus / souhaités">★ Souhaits</th></tr></thead><tbody>${statRows}</tbody></table>
+            <table class="list stats"><thead><tr><th>Médecin</th><th>Gardes</th><th title="Samedis, dimanches et fériés">WE/F</th><th>Enchaîn.</th><th title="Jours où le médecin a au moins un créneau disponible">Jours dispo</th><th title="Créneaux souhaités obtenus / souhaités">★ Souhaits</th></tr></thead><tbody>${statRows}</tbody></table>
             <p class="muted">Dans les listes : ⛔ = médecin indisponible, ★ = médecin qui a souhaité ce créneau. Vous pouvez modifier chaque créneau à la main, puis enregistrer.</p>
           </div>
         </div>`;

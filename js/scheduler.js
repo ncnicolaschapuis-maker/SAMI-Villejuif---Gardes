@@ -22,7 +22,12 @@
     for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
     return a;
   }
-  function isAvail(d, s) { return !d.indispoDays.has(s.date) && !d.indispoSlots.has(s.key); }
+  // Un choix sur un créneau précis l'emporte sur le choix fait pour la journée entière.
+  function isAvail(d, s) {
+    if (d.indispoSlots.has(s.key)) return false;
+    if (d.souhaitSlots && d.souhaitSlots.has(s.key)) return true;
+    return !d.indispoDays.has(s.date);
+  }
   function isWished(d, s) {
     return isAvail(d, s) && ((d.souhaitDays && d.souhaitDays.has(s.date)) || (d.souhaitSlots && d.souhaitSlots.has(s.key)));
   }
