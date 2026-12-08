@@ -195,6 +195,17 @@
       const alerte = nDays < quota
         ? `<div class="card warn alert-dispo"><b>⚠ Disponibilités insuffisantes :</b> il vous reste <b>${nDays} jour(s)</b> disponible(s) sur cette période, alors que vous devez assurer <b>${quota} gardes</b> (une seule garde par jour en général). Merci de libérer au moins <b>${quota - nDays} jour(s)</b> de plus, sinon des créneaux risquent de rester sans médecin.</div>`
         : '';
+      // Règle : au plus la moitié des créneaux de la période peuvent être marqués indisponibles
+      const limite = Math.floor(total / 2);
+      const reste = Math.max(0, limite - nInd);
+      const alerteLimite = nInd > limite
+        ? `<div class="card warn alert-dispo"><b>⚠ Trop d’indisponibilités :</b> vous en avez placé <b>${nInd}</b>, alors que le maximum est de <b>${limite}</b> (la moitié des ${total} créneaux de la période). Merci d’en retirer au moins <b>${nInd - limite}</b>.</div>`
+        : '';
+      const depasse = delta => {
+        if (mode !== 'indispo' || delta <= 0 || nInd + delta <= limite) return false;
+        toast(`Limite atteinte : au maximum ${limite} créneaux indisponibles sur cette période (la moitié des ${total} créneaux). Il vous en reste ${reste}.`, 'err');
+        return true;
+      };
       const cell = d => {
         const all = d.hours.map(h => eff(d.date, h));
         const whole = all[0] !== 'dispo' && all.every(x => x === all[0]) ? all[0] : '';
@@ -205,7 +216,7 @@
       };
       el.innerHTML = `
         <div class="toolbar">${periodeSelect(periodes, p.id)} <span class="pill st-${p.statut}">${STATUTS[p.statut]}</span></div>
-        ${alerte}
+        ${alerte}${alerteLimite}
         <div class="card">
           ${editable ? `
           <div class="modes">Je marque :
@@ -215,7 +226,8 @@
           <p>Choisissez ci-dessus ce que vous voulez marquer, puis cliquez sur un <b>créneau</b>, ou sur le <b>numéro du jour</b> pour toute la journée. Cliquez à nouveau pour revenir à « disponible ». Tout est enregistré immédiatement.</p>
           <p class="muted"><b>Souhaité</b> = vous aimeriez être de garde ce créneau-là : la répartition essaie de vous le donner en priorité, dans la limite de votre nombre de gardes et de l’équité entre médecins.</p>`
           : '<p>La saisie est fermée pour cette période : vos choix sont affichés en lecture seule.</p>'}
-          <p class="muted"><b>${nDays}</b> jour(s) disponible(s) pour ${quota} gardes à assurer · <b>${nInd}</b> créneau(x) indisponible(s), <b>${nSou}</b> souhaité(s) sur ${total}. Légende : <span class="chip dispo">disponible</span> <span class="chip indispo">indisponible</span> <span class="chip souhait">★ souhaité</span> · fond bleu = week-end, fond orangé = jour férié.</p>
+          <p class="compteurs"><span class="${nInd >= limite ? 'hi' : ''}">Indisponibilités : <b>${nInd} / ${limite}</b> maximum${nInd < limite ? ` (il vous en reste ${reste})` : ''}</span> · <b>${nDays}</b> jour(s) disponible(s) pour ${quota} gardes à assurer · <b>${nSou}</b> créneau(x) souhaité(s)</p>
+          <p class="muted"> Légende : <span class="chip dispo">disponible</span> <span class="chip indispo">indisponible</span> <span class="chip souhait">★ souhaité</span> · fond bleu = week-end, fond orangé = jour férié.</p>
         </div>
         <div class="months">${C.monthsHtml(days, cell)}</div>`;
       bindPeriode(el, () => viewIndispos(el));
@@ -229,6 +241,7 @@
       el.querySelectorAll('[data-day]').forEach(b => b.onclick = () => run(async () => {
         const date = b.dataset.day;
         const all = hoursOf[date].map(h => eff(date, h));
+        if (!all.every(x => x === mode) && depasse(all.filter(x => x !== 'indispo').length)) return;
         if (dayT[date]) await API.removeIndispo({ ...base(date), creneau: null });
         for (const h of hoursOf[date]) if (slotT[date + '|' + h]) await API.removeIndispo({ ...base(date), creneau: h });
         if (!all.every(x => x === mode)) await API.addIndispo({ ...base(date), creneau: null, type: mode });
@@ -236,6 +249,7 @@
       el.querySelectorAll('[data-slot]').forEach(b => b.onclick = () => run(async () => {
         const [date, h] = b.dataset.slot.split('|');
         const e = eff(date, h);
+        if (e !== mode && depasse(1)) return;
         if (dayT[date]) { // on « éclate » la journée en créneaux individuels
           await API.removeIndispo({ ...base(date), creneau: null });
           for (const x of hoursOf[date]) if (x !== h && !slotT[date + '|' + x]) await API.addIndispo({ ...base(date), creneau: x, type: dayT[date] });
@@ -363,6 +377,9 @@
     const slotByKey = Object.fromEntries(slots.map(s => [s.key, s]));
     docs.forEach(d => { d.joursDispo = days.filter(day => day.hours.some(h => S.isAvail(d, slotByKey[day.date + '|' + h]))).length; });
     const manquants = docs.filter(d => d.joursDispo < d.quota);
+    const limiteIndispo = Math.floor(slots.length / 2);
+    docs.forEach(d => { d.nIndispo = slots.filter(s => !S.isAvail(d, s)).length; });
+    const tropIndispo = docs.filter(d => d.nIndispo > limiteIndispo);
 
     const draw = () => {
       const y = window.scrollY;
@@ -392,12 +409,12 @@
       }).join('');
       const statRows = docs.map(d => {
         const s = st[d.id];
-        const low = d.joursDispo < d.quota;
+        const low = d.joursDispo < d.quota || d.nIndispo > limiteIndispo;
         return `<tr class="${low ? 'row-low' : ''}"><td>${esc(nameOf(d.profile))}</td>
           <td class="num ${s.count < d.quota && covered < slots.length ? 'lo' : ''}">${s.count}/${d.quota}</td>
           <td class="num">${s.pen}</td>
           <td class="num">${s.maxRun > 1 ? s.maxRun + ' de suite' : '–'}${d.blocs.length ? ` <span class="muted" title="Options cochées">(${d.blocs.join('/')})</span>` : ''}</td>
-          <td class="num ${low ? 'hi' : ''}" title="${low ? 'Moins de jours disponibles que de gardes à assurer' : ''}">${low ? '⚠ ' : ''}${d.joursDispo}${s.viol ?` <span class="hi" title="Garde(s) placée(s) sur une indisponibilité">⛔${s.viol}</span>` : ''}</td>
+          <td class="num ${low ? 'hi' : ''}" title="${d.nIndispo} créneau(x) indisponible(s) sur ${limiteIndispo} autorisés${d.joursDispo < d.quota ? ' — moins de jours disponibles que de gardes à assurer' : ''}">${low ? '⚠ ' : ''}${d.joursDispo}${s.viol ?` <span class="hi" title="Garde(s) placée(s) sur une indisponibilité">⛔${s.viol}</span>` : ''}</td>
           <td class="num">${s.wishTotal ? `${s.wishOk}/${s.wishTotal}` : '–'}</td></tr>`;
       }).join('');
       const kpi = (v, l, bad) => `<div class="kpi${bad ? ' bad' : ''}"><b>${v}</b><span>${l}</span></div>`;
@@ -413,6 +430,7 @@
           ${kpi(docs.length, 'médecins participants')}${kpi(cap, 'capacité (somme des quotas)', cap < slots.length)}
           ${kpi(covered, 'créneaux attribués')}${kpi(slots.length - covered, 'non couverts', slots.length > covered)}
         </div>
+        ${tropIndispo.length ? `<div class="card warn"><b>⚠ Limite d’indisponibilités dépassée (${limiteIndispo} créneaux maximum, soit la moitié des ${slots.length}) :</b> ${tropIndispo.map(d => `${esc(nameOf(d.profile))} (${d.nIndispo})`).join(', ')}.</div>` : ''}
         ${manquants.length ? `<div class="card warn"><b>⚠ ${manquants.length} médecin(s) ont moins de jours disponibles que de gardes à assurer :</b> ${manquants.map(d => `${esc(nameOf(d.profile))} (${d.joursDispo} j. pour ${d.quota} gardes)`).join(', ')}. Pensez à les relancer avant de générer, sinon des créneaux risquent de rester non couverts.</div>` : ''}
         ${cap < slots.length ? `<div class="card warn">La capacité totale (${cap} gardes) est inférieure au nombre de créneaux (${slots.length}) : au moins ${slots.length - cap} créneau(x) resteront non couverts. Augmentez le quota par défaut de la période (onglet « Périodes ») ou celui de certains médecins (onglet « Médecins »).</div>` : ''}
         ${p.statut === 'saisie' ? '<div class="card warn">La saisie des indisponibilités est encore ouverte. Fermez-la dans l’onglet « Périodes » avant de générer la répartition définitive.</div>' : ''}

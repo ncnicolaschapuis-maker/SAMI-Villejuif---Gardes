@@ -104,6 +104,7 @@ table.list input[type=number] { width: 76px; }
 table.list td.c { text-align: center; white-space: nowrap; }
 table.list tr.pending { background: #fffaf2; }
 table.list tr.row-low { background: #fff3f6; }
+.compteurs { font-size: 15px; margin: 8px 0 2px; }
 .alert-dispo { border-color: #f3a5b8 !important; background: #fff3f6 !important; }
 .num { text-align: right; white-space: nowrap; }
 .lo { color: var(--warn); }
