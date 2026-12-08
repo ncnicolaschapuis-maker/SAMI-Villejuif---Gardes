@@ -20,6 +20,7 @@ input[type=checkbox] { width: 16px; height: 16px; vertical-align: middle; }
 .top { display: flex; align-items: center; gap: 16px; padding: 10px 20px; background: var(--nav); color: #fff; flex-wrap: wrap; }
 .brand { font-weight: 700; font-size: 18px; letter-spacing: .5px; }
 .brand span { font-weight: 400; opacity: .75; }
+.brand img { display: block; height: 48px; width: 48px; border-radius: 3px; }
 .top nav { display: flex; gap: 4px; flex-wrap: wrap; flex: 1; }
 .top nav button { background: transparent; border-color: transparent; color: #cfe0ff; }
 .top nav button.active { background: rgba(255,255,255,.15); color: #fff; }

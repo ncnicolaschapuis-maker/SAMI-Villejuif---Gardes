@@ -91,7 +91,7 @@
     if (!tabs.some(t => t[0] === state.view)) state.view = tabs[0][0];
     app.innerHTML = `
       <header class="top no-print">
-        <div class="brand">SAMI <span>Gardes</span></div>
+        <div class="brand"><img src="img/logo-sami.svg" alt="SAMI Val de Marne"></div>
         <nav>${tabs.map(([v, l]) => `<button data-view="${v}" class="${v === state.view ? 'active' : ''}">${l}</button>`).join('')}</nav>
         <div class="who">${esc(display(state.me))}${state.me.role === 'admin' ? ' <span class="badge">admin</span>' : ''}
           <button class="ghost" id="logout">${API.mode === 'demo' ? 'Changer d’utilisateur' : 'Déconnexion'}</button></div>

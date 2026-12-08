@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="SAMI Val de Marne">
+  <rect x="0" y="0" width="100" height="100" fill="#ffffff"/>
+  <rect x="1.2" y="1.2" width="97.6" height="97.6" fill="none" stroke="#0b1a8a" stroke-width="1.2"/>
+  <g fill="#0b1a8a" font-family="Verdana, Tahoma, 'DejaVu Sans', Arial, sans-serif" font-weight="bold">
+    <text x="5" y="40" font-size="56" textLength="90" lengthAdjust="spacingAndGlyphs">s a</text>
+    <text x="5" y="53" font-size="11" textLength="90" lengthAdjust="spacingAndGlyphs">VAL DE MARNE</text>
+    <text x="5" y="97.5" font-size="56" textLength="90" lengthAdjust="spacingAndGlyphs">m i</text>
+  </g>
+</svg>
