@@ -18,6 +18,9 @@ create table if not exists public.profiles (
   opt_bloc4 boolean not null default false,   -- accepte 4 créneaux de suite
   created_at timestamptz not null default now()
 );
+-- Nombre maximal de gardes souhaité par le médecin (6 à 12) ; null = nombre standard
+alter table public.profiles add column if not exists gardes_souhaitees int
+  check (gardes_souhaitees between 0 and 60);
 
 create table if not exists public.periodes (
   id bigint generated always as identity primary key,

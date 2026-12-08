@@ -39,10 +39,12 @@
     return byDate;
   }
 
-  // doctors : [{ id, quota, blocs:[2,3,4], indispoDays:Set(date), indispoSlots:Set('date|hh') }]
+  // doctors : [{ id, quota, max, blocs:[2,3,4], indispoDays:Set(date), indispoSlots:Set('date|hh') }]
+  //   quota = gardes de base ; max = maximum souhaité (gardes supplémentaires possibles au-delà du quota)
   function generate({ slots, doctors, iterations = 400, seed }) {
     const r = rng(seed != null ? seed : (Date.now() ^ Math.floor(Math.random() * 1e9)));
-    const D = doctors.filter(d => d.quota > 0);
+    const D = doctors.map(d => ({ ...d, max: Math.max(d.quota, d.max || 0) })).filter(d => d.max > 0);
+    const volontaires = D.map((d, i) => i).filter(i => D[i].max > D[i].quota);
     const n = D.length;
     const multi = [...groupByDate(slots).values()].filter(a => a.length >= 2);
     const sIndex = new Map(slots.map((s, i) => [s.key, i]));
@@ -117,11 +119,35 @@
         if (bi < 0) unfilled.push(s.key); else place(bi, s);
       }
 
+      // Phase 3 : gardes supplémentaires pour les volontaires, sur les créneaux restés libres
+      const extra = new Array(n).fill(0);
+      if (unfilled.length && volontaires.length) {
+        const reste = shuffle(unfilled.splice(0), r);
+        for (const key of reste) {
+          const si = sIndex.get(key), s = slots[si];
+          let bi = -1, bs = Infinity;
+          for (const i of volontaires) {
+            if (!av[si][i] || count[i] >= D[i].max || days[i].has(s.date)) continue;
+            let sc = 4 * (extra[i] + 1) / (D[i].max - D[i].quota); // répartir les suppléments entre volontaires
+            let md = 99;
+            for (const x of dIdx[i]) { const dd = Math.abs(x - s.dayIndex); if (dd < md) md = dd; }
+            if (md === 1) sc += 3; else if (md === 2) sc += 1.5; else if (md === 3) sc += 0.5;
+            if (wish[si][i]) sc -= 5;
+            sc += r() * 1.2;
+            if (sc < bs) { bs = sc; bi = i; }
+          }
+          if (bi < 0) unfilled.push(key);
+          else { place(bi, s); extra[bi]++; }
+        }
+      }
+
       // Coût de la solution (plus bas = meilleur)
       let cost = unfilled.length * 1000;
       slots.forEach((s, si) => { const i = D.findIndex(d => d.id === assign[s.key]); if (i >= 0 && wish[si][i]) cost -= 3; });
       for (let i = 0; i < n; i++) {
-        cost += 2 * (count[i] - target[i]) ** 2 + 2 * (pen[i] - penTarget[i]) ** 2;
+        // l'équité porte sur les gardes de base ; les suppléments sont répartis entre volontaires
+        cost += 2 * (count[i] - extra[i] - target[i]) ** 2 + 2 * (pen[i] - penTarget[i]) ** 2;
+        if (extra[i]) cost += 0.5 * (extra[i] / (D[i].max - D[i].quota)) ** 2;
         if (D[i].blocs && D[i].blocs.length && !blocOk[i]) cost += 3;
         const u = [...new Set(dIdx[i])].sort((a, b) => a - b);
         for (let j = 1; j < u.length; j++) {

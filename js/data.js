@@ -83,7 +83,7 @@
 
   // ------------------------------------------------------------ Démo
   function demoApi() {
-    const KEY = 'sami-demo-v2', UKEY = 'sami-demo-user';
+    const KEY = 'sami-demo-v3', UKEY = 'sami-demo-user';
     let db;
     const save = () => localStorage.setItem(KEY, JSON.stringify(db));
     const same = (x, r) => x.periode_id == r.periode_id && x.medecin_id === r.medecin_id &&
@@ -102,7 +102,8 @@
       noms.forEach(([nom, prenom], i) => profiles.push({
         id: 'm' + (i + 1), nom, prenom, email: `${prenom}.${nom}`.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '') + '@exemple.fr',
         role: 'medecin', actif: true, participe: true, quota: null,
-        opt_bloc2: rnd() < 0.3, opt_bloc3: rnd() < 0.15, opt_bloc4: rnd() < 0.1
+        opt_bloc2: rnd() < 0.3, opt_bloc3: rnd() < 0.15, opt_bloc4: rnd() < 0.1,
+        gardes_souhaitees: i === 2 ? 8 : i === 7 ? 10 : i === 12 ? 9 : null
       }));
       const periode = { id: 1, nom: '1er trimestre 2027', debut: '2027-01-01', fin: '2027-03-31',
         quota_defaut: 6, statut: 'saisie', feries_extra: '' };
@@ -152,7 +153,7 @@
       async listProfiles() { return clone(db.profiles); },
       async updateProfile(id, patch) { Object.assign(db.profiles.find(p => p.id === id), patch); save(); },
       async addProfile(p) {
-        const np = { id: 'm' + Date.now(), role: 'medecin', actif: true, participe: true, quota: null,
+        const np = { id: 'm' + Date.now(), role: 'medecin', actif: true, participe: true, quota: null, gardes_souhaitees: null,
           opt_bloc2: false, opt_bloc3: false, opt_bloc4: false, ...p };
         db.profiles.push(np); save(); return clone(np);
       },

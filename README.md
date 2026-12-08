@@ -26,6 +26,7 @@ Les jours fériés nationaux sont calculés automatiquement (Pâques, Ascension,
 6. On évite de placer deux gardes à des dates trop rapprochées.
 7. Créneaux **souhaités** : attribués en priorité au médecin qui les a demandés, dans la limite de son quota et de l'équité.
 8. **Limite d'indisponibilités** : chaque médecin peut marquer au maximum la moitié des créneaux de la période comme indisponibles (par exemple 74 sur 148). Le site bloque au-delà et signale les dépassements à la coordination.
+9. **Gardes supplémentaires** : un médecin peut indiquer qu'il souhaite jusqu'à 7 à 12 gardes (onglet « Mes options »). Il reçoit d'abord ses 6 gardes comme tout le monde. Les créneaux restés libres une fois tous les médecins servis sont ensuite répartis entre les volontaires, dans la limite de leur maximum et de leurs disponibilités.
 
 L'algorithme fait 400 essais et garde le meilleur. Le résultat reste modifiable à la main.
 

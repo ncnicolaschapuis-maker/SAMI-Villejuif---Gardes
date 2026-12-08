@@ -271,7 +271,18 @@
       Si vous cochez une ou plusieurs options, la répartition essaiera de vous attribuer <b>une fois par période</b> un enchaînement de cette durée — ce n’est pas systématique.</p>
       ${[2, 3, 4].map(n => `<label class="check"><input type="checkbox" data-bloc="${n}" ${me['opt_bloc' + n] ? 'checked' : ''}>
         ${n} créneaux de suite (${n * 4} h)${n > 2 ? ' — dimanches et jours fériés uniquement' : ''}</label>`).join('')}
-      <p class="muted">Nombre de gardes visé par période : <b>${esc(quotaTxt)}</b> (fixé par la coordination).</p></div>`;
+      <p class="muted">Nombre de gardes à assurer par période : <b>${esc(quotaTxt)}</b> (fixé par la coordination).</p></div>
+      <div class="card narrow"><h2>Gardes supplémentaires</h2>
+      <p>Si vous souhaitez faire <b>plus de gardes</b>, indiquez votre maximum. Vous aurez toujours d’abord vos ${esc(quotaTxt)} gardes comme tout le monde (sauf indisponibilités trop nombreuses). Ensuite, s’il reste des créneaux libres une fois tous les médecins servis, quelques gardes supplémentaires pourront vous être attribuées, dans la limite de ce maximum et de vos disponibilités.</p>
+      <label class="check">Nombre maximal de gardes souhaité par période :
+        <select id="gardes-max">${[6, 7, 8, 9, 10, 11, 12].map(n => `<option value="${n}" ${(me.gardes_souhaitees || 6) === n ? 'selected' : ''}>${n}${n === 6 ? ' (standard)' : ''}</option>`).join('')}</select></label></div>`;
+    el.querySelector('#gardes-max').onchange = e => guard(async () => {
+      const v = parseInt(e.target.value, 10);
+      const patch = { gardes_souhaitees: v === 6 ? null : v };
+      await API.updateProfile(me.id, patch);
+      Object.assign(me, patch);
+      toast('Préférence enregistrée');
+    });
     el.querySelectorAll('[data-bloc]').forEach(cb => cb.onchange = () => guard(async () => {
       const patch = { ['opt_bloc' + cb.dataset.bloc]: cb.checked };
       await API.updateProfile(me.id, patch);
@@ -362,6 +373,7 @@
     const days = C.days(p.debut, p.fin, p.feries_extra);
     const docs = profiles.filter(x => x.actif && x.participe).sort(byName).map(x => ({
       id: x.id, profile: x, quota: x.quota != null ? x.quota : p.quota_defaut,
+      max: Math.max(x.quota != null ? x.quota : p.quota_defaut, x.gardes_souhaitees || 0),
       blocs: [2, 3, 4].filter(n => x['opt_bloc' + n]), indispoDays: new Set(), indispoSlots: new Set(),
       souhaitDays: new Set(), souhaitSlots: new Set()
     }));
@@ -386,6 +398,7 @@
       const st = S.stats(slots, docs, A);
       const covered = slots.filter(s => A[s.key]).length;
       const cap = docs.reduce((n, d) => n + d.quota, 0);
+      const capMax = docs.reduce((n, d) => n + d.max, 0);
       const pen = slots.filter(s => s.penible).length;
       const cellSelect = s => {
         const cur = A[s.key] || '';
@@ -393,7 +406,7 @@
         const warn = cur && (!curDoc || !S.isAvail(curDoc, s));
         const opts = docs.map(d => {
           const ind = !S.isAvail(d, s);
-          const full = st[d.id].count >= d.quota && cur !== d.id;
+          const full = st[d.id].count >= d.max && cur !== d.id;
           return `<option value="${esc(d.id)}" ${cur === d.id ? 'selected' : ''}>${ind ? '⛔ ' : S.isWished(d, s) ? '★ ' : ''}${esc(nameOf(d.profile))} (${st[d.id].count}/${d.quota})${full ? ' – quota atteint' : ''}</option>`;
         }).join('');
         const extra = cur && !curDoc ? `<option value="${esc(cur)}" selected>${esc(nameOf(pmap[cur]))} (non participant)</option>` : '';
@@ -411,7 +424,7 @@
         const s = st[d.id];
         const low = d.joursDispo < d.quota || d.nIndispo > limiteIndispo;
         return `<tr class="${low ? 'row-low' : ''}"><td>${esc(nameOf(d.profile))}</td>
-          <td class="num ${s.count < d.quota && covered < slots.length ? 'lo' : ''}">${s.count}/${d.quota}</td>
+          <td class="num ${s.count < d.quota && covered < slots.length ? 'lo' : ''}" title="${d.max > d.quota ? `Volontaire : jusqu’à ${d.max} gardes` : ''}">${s.count}/${d.quota}${d.max > d.quota ? ` <span class="plus">↑${d.max}</span>` : ''}</td>
           <td class="num">${s.pen}</td>
           <td class="num">${s.maxRun > 1 ? s.maxRun + ' de suite' : '–'}${d.blocs.length ? ` <span class="muted" title="Options cochées">(${d.blocs.join('/')})</span>` : ''}</td>
           <td class="num ${low ? 'hi' : ''}" title="${d.nIndispo} créneau(x) indisponible(s) sur ${limiteIndispo} autorisés${d.joursDispo < d.quota ? ' — moins de jours disponibles que de gardes à assurer' : ''}">${low ? '⚠ ' : ''}${d.joursDispo}${s.viol ?` <span class="hi" title="Garde(s) placée(s) sur une indisponibilité">⛔${s.viol}</span>` : ''}</td>
@@ -427,12 +440,13 @@
         </div>
         <div class="kpis">
           ${kpi(slots.length, 'créneaux à couvrir')}${kpi(pen, 'dont samedi, dimanche, férié')}
-          ${kpi(docs.length, 'médecins participants')}${kpi(cap, 'capacité (somme des quotas)', cap < slots.length)}
+          ${kpi(docs.length, 'médecins participants')}${kpi(cap + (capMax > cap ? ` <small>+${capMax - cap}</small>` : ''), 'capacité (quotas' + (capMax > cap ? ' + suppléments volontaires)' : ')'), capMax < slots.length)}
           ${kpi(covered, 'créneaux attribués')}${kpi(slots.length - covered, 'non couverts', slots.length > covered)}
         </div>
         ${tropIndispo.length ? `<div class="card warn"><b>⚠ Limite d’indisponibilités dépassée (${limiteIndispo} créneaux maximum, soit la moitié des ${slots.length}) :</b> ${tropIndispo.map(d => `${esc(nameOf(d.profile))} (${d.nIndispo})`).join(', ')}.</div>` : ''}
         ${manquants.length ? `<div class="card warn"><b>⚠ ${manquants.length} médecin(s) ont moins de jours disponibles que de gardes à assurer :</b> ${manquants.map(d => `${esc(nameOf(d.profile))} (${d.joursDispo} j. pour ${d.quota} gardes)`).join(', ')}. Pensez à les relancer avant de générer, sinon des créneaux risquent de rester non couverts.</div>` : ''}
-        ${cap < slots.length ? `<div class="card warn">La capacité totale (${cap} gardes) est inférieure au nombre de créneaux (${slots.length}) : au moins ${slots.length - cap} créneau(x) resteront non couverts. Augmentez le quota par défaut de la période (onglet « Périodes ») ou celui de certains médecins (onglet « Médecins »).</div>` : ''}
+        ${capMax < slots.length ? `<div class="card warn">La capacité totale (${capMax} gardes, suppléments des volontaires compris) est inférieure au nombre de créneaux (${slots.length}) : au moins ${slots.length - capMax} créneau(x) resteront non couverts. Augmentez le quota par défaut de la période (onglet « Périodes ») ou celui de certains médecins (onglet « Médecins »).</div>`
+          : cap < slots.length ? `<div class="card info">Les quotas de base (${cap} gardes) ne suffisent pas pour les ${slots.length} créneaux : les ${slots.length - cap} restants seront proposés aux volontaires (${docs.filter(d => d.max > d.quota).map(d => esc(nameOf(d.profile)) + ' ↑' + d.max).join(', ')}).</div>` : ''}
         ${p.statut === 'saisie' ? '<div class="card warn">La saisie des indisponibilités est encore ouverte. Fermez-la dans l’onglet « Périodes » avant de générer la répartition définitive.</div>' : ''}
         <div class="cols">
           <div><table class="plan edit"><thead><tr><th>Date</th>${HOURS.map(h => `<th>${C.H_LABEL[h]}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>
@@ -549,6 +563,7 @@
       <td class="c"><input type="checkbox" data-f="participe" ${p.participe ? 'checked' : ''}></td>
       <td><select data-f="role"><option value="medecin" ${p.role === 'medecin' ? 'selected' : ''}>Médecin</option><option value="admin" ${p.role === 'admin' ? 'selected' : ''}>Admin</option></select></td>
       <td><input type="number" data-f="quota" min="0" max="60" value="${p.quota ?? ''}" placeholder="défaut"></td>
+      <td><input type="number" data-f="gardes_souhaitees" min="0" max="60" value="${p.gardes_souhaitees ?? ''}" placeholder="—"></td>
       <td class="c">${[2, 3, 4].map(n => `<label title="${n} créneaux de suite"><input type="checkbox" data-f="opt_bloc${n}" ${p['opt_bloc' + n] ? 'checked' : ''}>${n}</label>`).join(' ')}</td>
     </tr>`).join('');
     el.innerHTML = `
@@ -557,7 +572,7 @@
         ${API.mode === 'demo'
           ? `<form id="addm" class="form-row"><label>Prénom <input name="prenom" required></label><label>Nom <input name="nom" required></label><label>E-mail <input name="email" type="email"></label><button class="primary">Ajouter</button></form>`
           : '<p class="muted">Les médecins créent eux-mêmes leur compte depuis la page de connexion (« Créer un compte médecin »). Il vous suffit ensuite de cocher « Actif » pour les valider.</p>'}
-        <table class="list"><thead><tr><th>Nom</th><th>Prénom</th><th>E-mail</th><th>Actif</th><th title="Participe aux gardes">Gardes</th><th>Rôle</th><th title="Laisser vide pour utiliser la valeur de la période">Quota perso</th><th>Enchaînements acceptés</th></tr></thead><tbody>${rows}</tbody></table>
+        <table class="list"><thead><tr><th>Nom</th><th>Prénom</th><th>E-mail</th><th>Actif</th><th title="Participe aux gardes">Gardes</th><th>Rôle</th><th title="Laisser vide pour utiliser la valeur de la période">Quota perso</th><th title="Maximum souhaité par le médecin (gardes supplémentaires)">Max souhaité</th><th>Enchaînements acceptés</th></tr></thead><tbody>${rows}</tbody></table>
       </div>`;
     const add = el.querySelector('#addm');
     if (add) add.onsubmit = e => {
