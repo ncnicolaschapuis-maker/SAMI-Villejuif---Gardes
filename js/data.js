@@ -83,14 +83,15 @@
 
   // ------------------------------------------------------------ Démo
   function demoApi() {
-    const KEY = 'sami-demo-v3', UKEY = 'sami-demo-user';
+    const KEY = 'sami-demo-v4', UKEY = 'sami-demo-user';
     let db;
     const save = () => localStorage.setItem(KEY, JSON.stringify(db));
     const same = (x, r) => x.periode_id == r.periode_id && x.medecin_id === r.medecin_id &&
       x.date === r.date && (x.creneau ?? null) === (r.creneau ?? null);
 
     function seed() {
-      let s = 42; const rnd = () => ((s = (s * 1103515245 + 12345) % 2147483648) / 2147483648);
+      let s = 42;
+      const rnd = () => { s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
       const noms = [['Martin', 'Sophie'], ['Bernard', 'Lucas'], ['Dubois', 'Camille'], ['Thomas', 'Julien'],
         ['Robert', 'Emma'], ['Richard', 'Hugo'], ['Petit', 'Léa'], ['Durand', 'Antoine'], ['Leroy', 'Chloé'],
         ['Moreau', 'Nicolas'], ['Simon', 'Manon'], ['Laurent', 'Pierre'], ['Lefebvre', 'Julie'],

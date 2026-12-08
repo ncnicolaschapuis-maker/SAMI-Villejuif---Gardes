@@ -400,14 +400,19 @@
       const cap = docs.reduce((n, d) => n + d.quota, 0);
       const capMax = docs.reduce((n, d) => n + d.max, 0);
       const pen = slots.filter(s => s.penible).length;
+      // Créneaux tenus par chaque médecin, pour vérifier écart et maximum mensuel
+      const heldBy = {};
+      slots.forEach(x => { const id = A[x.key]; if (id) (heldBy[id] = heldBy[id] || []).push(x); });
+      const rulesOk = (id, s) => S.rulesOk(heldBy[id] || [], A, id, s);
       const cellSelect = s => {
         const cur = A[s.key] || '';
         const curDoc = dmap[cur];
-        const warn = cur && (!curDoc || !S.isAvail(curDoc, s));
+        const warn = cur && (!curDoc || !S.isAvail(curDoc, s) || !rulesOk(cur, s));
         const opts = docs.map(d => {
           const ind = !S.isAvail(d, s);
+          const regle = !ind && !rulesOk(d.id, s);
           const full = st[d.id].count >= d.max && cur !== d.id;
-          return `<option value="${esc(d.id)}" ${cur === d.id ? 'selected' : ''}>${ind ? '⛔ ' : S.isWished(d, s) ? '★ ' : ''}${esc(nameOf(d.profile))} (${st[d.id].count}/${d.quota})${full ? ' – quota atteint' : ''}</option>`;
+          return `<option value="${esc(d.id)}" ${cur === d.id ? 'selected' : ''}>${ind ? '⛔ ' : regle ? '⏱ ' : S.isWished(d, s) ? '★ ' : ''}${esc(nameOf(d.profile))} (${st[d.id].count}/${d.quota})${full ? ' – quota atteint' : ''}</option>`;
         }).join('');
         const extra = cur && !curDoc ? `<option value="${esc(cur)}" selected>${esc(nameOf(pmap[cur]))} (non participant)</option>` : '';
         return `<select data-key="${s.key}" class="${!cur ? 'empty' : warn ? 'warn' : ''}"><option value="">— non couvert —</option>${opts}${extra}</select>`;
@@ -428,7 +433,8 @@
           <td class="num">${s.pen}</td>
           <td class="num">${s.maxRun > 1 ? s.maxRun + ' de suite' : '–'}${d.blocs.length ? ` <span class="muted" title="Options cochées">(${d.blocs.join('/')})</span>` : ''}</td>
           <td class="num ${low ? 'hi' : ''}" title="${d.nIndispo} créneau(x) indisponible(s) sur ${limiteIndispo} autorisés${d.joursDispo < d.quota ? ' — moins de jours disponibles que de gardes à assurer' : ''}">${low ? '⚠ ' : ''}${d.joursDispo}${s.viol ?` <span class="hi" title="Garde(s) placée(s) sur une indisponibilité">⛔${s.viol}</span>` : ''}</td>
-          <td class="num">${s.wishTotal ? `${s.wishOk}/${s.wishTotal}` : '–'}</td></tr>`;
+          <td class="num">${s.wishTotal ? `${s.wishOk}/${s.wishTotal}` : '–'}</td>
+          <td class="num">${s.ecart || s.mois ? `<span class="hi" title="${[s.ecart ? `${s.ecart} écart(s) de moins de ${S.ECART_MIN} jours` : '', s.mois ? `${s.mois} mois avec plus de ${S.MAX_PAR_MOIS} jours de garde` : ''].filter(Boolean).join(' ; ')}">⏱ ${s.ecart + s.mois}</span>` : s.moisVides ? `<span class="lo" title="${s.moisVides} mois sans garde">${s.moisVides} mois vide(s)</span>` : '✓'}</td></tr>`;
       }).join('');
       const kpi = (v, l, bad) => `<div class="kpi${bad ? ' bad' : ''}"><b>${v}</b><span>${l}</span></div>`;
       el.innerHTML = `
@@ -443,6 +449,7 @@
           ${kpi(docs.length, 'médecins participants')}${kpi(cap + (capMax > cap ? ` <small>+${capMax - cap}</small>` : ''), 'capacité (quotas' + (capMax > cap ? ' + suppléments volontaires)' : ')'), capMax < slots.length)}
           ${kpi(covered, 'créneaux attribués')}${kpi(slots.length - covered, 'non couverts', slots.length > covered)}
         </div>
+        ${(() => { const v = docs.filter(d => st[d.id].ecart || st[d.id].mois); return v.length ? `<div class="card warn"><b>⏱ Règles d’espacement non respectées</b> (écart minimum de ${S.ECART_MIN} jours, ${S.MAX_PAR_MOIS} jours de garde maximum par mois) : ${v.map(d => esc(nameOf(d.profile))).join(', ')}. Cela vient de modifications manuelles : vérifiez avant d’enregistrer.</div>` : ''; })()}
         ${tropIndispo.length ? `<div class="card warn"><b>⚠ Limite d’indisponibilités dépassée (${limiteIndispo} créneaux maximum, soit la moitié des ${slots.length}) :</b> ${tropIndispo.map(d => `${esc(nameOf(d.profile))} (${d.nIndispo})`).join(', ')}.</div>` : ''}
         ${manquants.length ? `<div class="card warn"><b>⚠ ${manquants.length} médecin(s) ont moins de jours disponibles que de gardes à assurer :</b> ${manquants.map(d => `${esc(nameOf(d.profile))} (${d.joursDispo} j. pour ${d.quota} gardes)`).join(', ')}. Pensez à les relancer avant de générer, sinon des créneaux risquent de rester non couverts.</div>` : ''}
         ${capMax < slots.length ? `<div class="card warn">La capacité totale (${capMax} gardes, suppléments des volontaires compris) est inférieure au nombre de créneaux (${slots.length}) : au moins ${slots.length - capMax} créneau(x) resteront non couverts. Augmentez le quota par défaut de la période (onglet « Périodes ») ou celui de certains médecins (onglet « Médecins »).</div>`
@@ -451,8 +458,8 @@
         <div class="cols">
           <div><table class="plan edit"><thead><tr><th>Date</th>${HOURS.map(h => `<th>${C.H_LABEL[h]}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>
           <div class="col-side card"><h3>Équilibre par médecin</h3>
-            <table class="list stats"><thead><tr><th>Médecin</th><th>Gardes</th><th title="Samedis, dimanches et fériés">WE/F</th><th>Enchaîn.</th><th title="Jours où le médecin a au moins un créneau disponible">Jours dispo</th><th title="Créneaux souhaités obtenus / souhaités">★ Souhaits</th></tr></thead><tbody>${statRows}</tbody></table>
-            <p class="muted">Dans les listes : ⛔ = médecin indisponible, ★ = médecin qui a souhaité ce créneau. Vous pouvez modifier chaque créneau à la main, puis enregistrer.</p>
+            <table class="list stats"><thead><tr><th>Médecin</th><th>Gardes</th><th title="Samedis, dimanches et fériés">WE/F</th><th>Enchaîn.</th><th title="Jours où le médecin a au moins un créneau disponible">Jours dispo</th><th title="Créneaux souhaités obtenus / souhaités">★ Souhaits</th><th title="Écart de ${S.ECART_MIN} jours minimum, ${S.MIN_PAR_MOIS} à ${S.MAX_PAR_MOIS} jours de garde par mois">Règles</th></tr></thead><tbody>${statRows}</tbody></table>
+            <p class="muted">Dans les listes : ⛔ = médecin indisponible, ⏱ = enfreindrait l’écart de ${S.ECART_MIN} jours ou le maximum de ${S.MAX_PAR_MOIS} jours de garde par mois, ★ = médecin qui a souhaité ce créneau. Vous pouvez modifier chaque créneau à la main, puis enregistrer.</p>
           </div>
         </div>`;
       window.scrollTo(0, y);

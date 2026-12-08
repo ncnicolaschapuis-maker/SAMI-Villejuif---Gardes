@@ -23,7 +23,8 @@ Les jours fériés nationaux sont calculés automatiquement (Pâques, Ascension,
 3. Équité du nombre de gardes entre médecins.
 4. Équité des gardes de samedi, dimanche et jours fériés.
 5. Option « 2 / 3 / 4 créneaux de suite » : le médecin qui l'a cochée se voit proposer **une fois** par période un enchaînement sur un jour à plusieurs créneaux. Ce n'est pas systématique. Sans option, un médecin n'a jamais deux créneaux le même jour.
-6. On évite de placer deux gardes à des dates trop rapprochées.
+6. **Écart obligatoire de 4 jours** entre deux jours de garde d'un même médecin (garde le lundi → prochaine au plus tôt le vendredi). Cela exclut aussi « samedi soir + dimanche matin ».
+6 bis. **Au plus 2 jours de garde par mois** et par médecin, et si possible au moins 1. Un enchaînement de plusieurs créneaux le même jour compte pour un seul jour.
 7. Créneaux **souhaités** : attribués en priorité au médecin qui les a demandés, dans la limite de son quota et de l'équité.
 8. **Limite d'indisponibilités** : chaque médecin peut marquer au maximum la moitié des créneaux de la période comme indisponibles (par exemple 74 sur 148). Le site bloque au-delà et signale les dépassements à la coordination.
 9. **Gardes supplémentaires** : un médecin peut indiquer qu'il souhaite jusqu'à 7 à 12 gardes (onglet « Mes options »). Il reçoit d'abord ses 6 gardes comme tout le monde. Les créneaux restés libres une fois tous les médecins servis sont ensuite répartis entre les volontaires, dans la limite de leur maximum et de leurs disponibilités.
